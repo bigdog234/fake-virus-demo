@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Safe Popup Simulator (Demo only)</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    :root{
+      --popup-w: 320px;
+      --popup-h: 160px;
+      --accent: #2b6cb0;
+    }
+    body{
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+      margin: 0;
+      padding: 24px;
+      background: linear-gradient(135deg,#f7fafc,#edf2f7);
+      color:#111827;
+    }
+    header{
+      display:flex;
+      gap:12px;
+      align-items:center;
+      margin-bottom:16px;
+    }
+    input[type="number"]{ width:80px; padding:6px; }
+    button{ padding:8px 12px; border-radius:8px; border:1px solid #cbd5e1; background:white; cursor:pointer; }
+    button.primary{ background:var(--accent); color:white; border-color:transparent; }
+    #canvas{
+      position:relative;
+      width:100%;
+      height:60vh;
+      border:1px dashed #cbd5e1;
+      border-radius:8px;
+      overflow:hidden;
+      background: white;
+    }
+
+    /* Popup card */
+    .popup{
+      position:absolute;
+      width:var(--popup-w);
+      height:var(--popup-h);
+      box-shadow: 0 8px 24px rgba(17,24,39,0.12);
+      background: linear-gradient(180deg, #ffffff, #fafafa);
+      border-radius:8px;
+      border:1px solid rgba(2,6,23,0.06);
+      display:flex;
+      flex-direction:column;
+      user-select:none;
+    }
+    .titlebar{
+      height:36px;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      padding:0 8px;
+      border-bottom:1px solid rgba(2,6,23,0.04);
+      background: linear-gradient(180deg, rgba(255,255,255,0.6), rgba(250,250,250,0.6));
+      border-top-left-radius:8px;
+      border-top-right-radius:8px;
+      cursor:move;
+      font-weight:600;
+    }
+    .titlebar .close{
+      background:transparent;
+      border:0;
+      font-weight:700;
+      cursor:pointer;
+      padding:4px 8px;
+      border-radius:6px;
+    }
+    .titlebar .close:hover{ background:rgba(0,0,0,0.05); }
+    .content{
+      padding:12px;
+      flex:1;
+      font-size:14px;
+      overflow:auto;
+    }
+    .controls{ display:flex; gap:8px; align-items:center; margin-left:auto; }
+    .note{ font-size:13px; color:#475569; margin-top:12px; }
+    footer.small{ font-size:13px; color:#64748b; margin-top:12px; }
+
+    /* small helper */
+    #status{ margin-left:12px; color:#334155; }
+  </style>
+</head>
+<body>
+  <header>
+    <h2 style="margin:0;">Safe Popup Simulator</h2>
+    <div style="display:flex;align-items:center;margin-left:8px;">
+      <label for="count">Popups:</label>
+      <input id="count" type="number" min="1" max="30" value="6" />
+      <button id="launch" class="primary">Launch</button>
+      <button id="clear">Clear</button>
+      <span id="status"></span>
+    </div>
+  </header>
+
+  <div id="canvas" aria-label="Popup canvas area">
+    <!-- popups will appear here -->
+  </div>
+
+  <div class="note">
+    Demo is intentionally harmless: popups appear only after you click Launch, each popup is closeable and draggable.
+    Use for UI testing only — do not deploy as spam or malicious code.
+  </div>
+  <footer class="small">Tip: press <kbd>Esc</kbd> to close all popups.</footer>
+
+  <script>
+    (function(){
+      const canvas = document.getElementById('canvas');
+      const launch = document.getElementById('launch');
+      const clearBtn = document.getElementById('clear');
+      const countInput = document.getElementById('count');
+      const status = document.getElementById('status');
+
+      let zTop = 1000;
+      const MAX_ALLOWED = 20; // safety hard cap
+
+      function rand(min, max){
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+      }
+
+      function createPopup(id){
+        const popup = document.createElement('div');
+        popup.className = 'popup';
+        popup.dataset.id = id;
+        popup.style.zIndex = ++zTop;
+        // random position inside canvas bounds
+        const cRect = canvas.getBoundingClientRect();
+        const w = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--popup-w')) || 320;
+        const h = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--popup-h')) || 160;
+        const maxLeft = Math.max(0, cRect.width - w - 8);
+        const maxTop = Math.max(0, cRect.height - h - 8);
+        popup.style.left = rand(8, Math.max(8, maxLeft)) + 'px';
+        popup.style.top = rand(8, Math.max(8, maxTop)) + 'px';
+
+        popup.innerHTML = `
+          <div class="titlebar" role="toolbar" aria-label="Popup titlebar">
+            <span>Demo Popup #${id}</span>
+            <div class="controls">
+              <button class="close" aria-label="Close popup">&times;</button>
+            </div>
+          </div>
+          <div class="content">
+            This is a <strong>harmless</strong> demo popup for UI testing. It can be dragged and closed.
+            <p style="margin-top:8px;"><button data-action="ok">OK</button> <button data-action="dismiss">Dismiss</button></p>
+          </div>
+        `;
+        // close behavior
+        popup.querySelector('.close').addEventListener('click', ()=> popup.remove());
+        // sample inner buttons
+        popup.querySelectorAll('[data-action]').forEach(btn=>{
+          btn.addEventListener('click', ()=> {
+            // simple feedback only
+            alert('You pressed "'+btn.dataset.action+'" on popup #' + id);
+          });
+        });
+
+        // bring to front on mousedown
+        popup.addEventListener('mousedown', ()=> popup.style.zIndex = ++zTop);
+
+        // make draggable (simple)
+        const title = popup.querySelector('.titlebar');
+        let dragging = false, offsetX=0, offsetY=0;
+        title.addEventListener('pointerdown', (ev) => {
+          dragging = true;
+          popup.setPointerCapture(ev.pointerId);
+          const rect = popup.getBoundingClientRect();
+          const pRect = canvas.getBoundingClientRect();
+          offsetX = ev.clientX - rect.left;
+          offsetY = ev.clientY - rect.top;
+          popup.style.zIndex = ++zTop;
+        });
+        title.addEventListener('pointermove', (ev) => {
+          if (!dragging) return;
+          const pRect = canvas.getBoundingClientRect();
+          let left = ev.clientX - pRect.left - offsetX;
+          let top = ev.clientY - pRect.top - offsetY;
+          // clamp inside canvas
+          left = Math.max(0, Math.min(left, canvas.clientWidth - popup.offsetWidth));
+          top = Math.max(0, Math.min(top, canvas.clientHeight - popup.offsetHeight));
+          popup.style.left = left + 'px';
+          popup.style.top = top + 'px';
+        });
+        title.addEventListener('pointerup', (ev) => { dragging = false; popup.releasePointerCapture && popup.releasePointerCapture(ev.pointerId); });
+        title.addEventListener('pointercancel', ()=> dragging = false);
+
+        canvas.appendChild(popup);
+      }
+
+      launch.addEventListener('click', ()=>{
+        let n = parseInt(countInput.value) || 0;
+        if (n < 1) { status.textContent = 'Choose at least 1'; return; }
+        if (n > MAX_ALLOWED) {
+          status.textContent = `Capped to ${MAX_ALLOWED} for safety.`;
+          n = MAX_ALLOWED;
+        } else status.textContent = '';
+        const existing = canvas.querySelectorAll('.popup').length;
+        for (let i=1; i<=n; i++){
+          createPopup(existing + i);
+        }
+      });
+
+      clearBtn.addEventListener('click', ()=>{
+        canvas.querySelectorAll('.popup').forEach(p => p.remove());
+        status.textContent = '';
+      });
+
+      // ESC closes all popups
+      document.addEventListener('keydown', (e)=>{
+        if (e.key === 'Escape') canvas.querySelectorAll('.popup').forEach(p => p.remove());
+      });
+
+      // keep canvas size responsive
+      window.addEventListener('resize', ()=>{ /* no-op for now */ });
+
+    })();
+  </script>
+</body>
+</html>
